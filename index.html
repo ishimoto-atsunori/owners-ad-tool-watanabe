@@ -1505,6 +1505,7 @@ function FunnelCard({row, meta, targets, isDaily, period, afCount, tagList, allT
             </span>
             <span className="fs-p">単価 {priceVal(afCpa)}</span>
           </div>
+          <BussanCardRow adKey={row.adKey} />
 
           {STAGES.map(s=>{
             const pv=N(row[s.cpa]); const pc=priceCls(pv,targets[s.tgt]);
@@ -2617,6 +2618,78 @@ function PlacementQuality({since,until,adKey}){
   );
 }
 
+/* ============================================================
+   物販判定（?type=bussan・2026-12-15 追加）。物販経験者向けクリエイティブから来た人が
+   本当に物販経験者か。人数・割合だけを受け取る（名前などは受け取らない）。
+   クリエイティブ一覧の上に出す。読み込みに失敗しても、下のカード一覧には影響しない。
+   ============================================================ */
+let BUSSAN_PROMISE=null;
+function loadBussanOnce(){
+  if(!BUSSAN_PROMISE){
+    BUSSAN_PROMISE=jsonpRetry(API+"?type=bussan&_="+Date.now(),2,60000)
+      .then(raw=>(raw&&raw.bussan)||{ok:false,error:"データがありません"})
+      .catch(e=>{ BUSSAN_PROMISE=null; return {ok:false,error:"取得に失敗しました（"+e.message+"）"}; });
+  }
+  return BUSSAN_PROMISE;
+}
+/* カードの中の1行（物販経験者向けクリエイティブのカードだけに出す。それ以外のカードでは何も出さない） */
+function BussanCardRow({adKey}){
+  const [c,setC]=useState(null);
+  useEffect(()=>{
+    let alive=true;
+    loadBussanOnce().then(b=>{ if(!alive) return; const hit=(b&&b.ok&&b.creatives)?b.creatives.find(x=>x.adKey===adKey):null; setC(hit||null); });
+    return ()=>{ alive=false; };
+  },[adKey]);
+  if(!c) return null;
+  const pc=(r)=>isNum(r)?"("+Number(r).toFixed(1)+"%)":"";
+  return (
+    <div style={{margin:"6px 0 2px",padding:"6px 8px",borderRadius:"8px",background:"#f5f3ff",fontSize:"12px",lineHeight:1.6}}>
+      <div style={{fontWeight:800}}>物販経験者向け（全期間・LINE追加 {c.line}人{c.lineSrc!=="AdTool"?"・"+c.lineSrc:""}）{c.guessed?<span className="pill" style={{marginLeft:"6px"}}>名前・広告文から推測</span>:null}</div>
+      <div>⭕物販経験者 <b>{c.yes}人</b><span style={STAGE_RATE_STYLE}>{pc(c.yesRate)}</span>　❌未経験者 <b>{c.no}人</b><span style={STAGE_RATE_STYLE}>{pc(c.noRate)}</span>　未回答（ブロック含む） <b>{c.unanswered}人</b><span style={STAGE_RATE_STYLE}>{pc(c.unansweredRate)}</span></div>
+    </div>
+  );
+}
+function BussanPanel(){
+  const [b,setB]=useState(null);
+  const [state,setState]=useState("loading");
+  const [open,setOpen]=useState(false);
+  useEffect(()=>{
+    let alive=true;
+    loadBussanOnce().then(x=>{ if(!alive) return; setB(x); setState(x&&x.ok?"done":"error"); });
+    return ()=>{ alive=false; };
+  },[]);
+  const cell=(n,r)=>n+"人"+(isNum(r)?"（"+Number(r).toFixed(1)+"%）":"");
+  const row=(label,x,key)=>(
+    <tr key={key}>
+      <td style={{fontWeight:700,wordBreak:"break-all"}}>{label}{x.guessed?<span className="pill" style={{marginLeft:"6px"}}>名前・広告文から推測</span>:null}</td>
+      <td>{x.line}人{key!=="t"&&x.lineSrc!=="AdTool"?<div style={{fontSize:"11px",color:"var(--mut,#888)"}}>{x.lineSrc}</div>:null}</td>
+      <td>{cell(x.yes,x.yesRate)}</td><td>{cell(x.no,x.noRate)}</td><td>{cell(x.unanswered,x.unansweredRate)}</td>
+    </tr>
+  );
+  return (
+    <div style={{margin:"10px 0 18px",padding:"12px 14px",border:"1px solid #e5e7eb",borderRadius:"10px",background:"#fff",opacity:state==="loading"?0.6:1}}>
+      <div style={{fontWeight:800,marginBottom:"4px"}}>物販経験者向けクリエイティブ：本当に物販経験者が来ているか</div>
+      {state==="loading"?<div className="meta-line">読み込み中…</div>
+      :(!b||!b.ok)?<div className="meta-line">物販判定を表示できません：{(b&&b.error)||"不明"}</div>
+      :(<div>
+        <div className="plc-wrap"><table className="htbl plc-tbl"><thead><tr><th></th><th>LINE追加</th><th>⭕物販経験者</th><th>❌物販未経験者</th><th>未回答（ブロック含む）</th></tr></thead>
+          <tbody>{row("合計（"+b.agency+"）",b.total,"t")}</tbody></table></div>
+        <div className="meta-line" style={{marginTop:"6px"}}>
+          対象＝【物販経験者】タグ（{b.agency}）が付いた人。⭕❌は初回アンケートのタグ。未回答＝LINE追加−⭕−❌。
+          LINE追加はAdToolの数（クリエイティブごと）＋広告IDが分からない人{b.noAdId.line}人（エルメの有効友だちの数）。
+          エルメの有効友だちだけで数えると {b.total.csv}人（⭕{b.total.yes}・❌{b.total.no}・未回答{b.total.csvUnanswered}）。
+          ／元データ：{b.csvName}（{b.csvUpdated}）
+        </div>
+        <button className="reload" style={{marginTop:"8px"}} onClick={()=>setOpen(!open)}>{open?"▲ クリエイティブ別を閉じる":"▼ クリエイティブ別を見る（"+b.creatives.length+"件）"}</button>
+        {open?(<div className="plc-wrap" style={{marginTop:"8px"}}><table className="htbl plc-tbl"><thead><tr><th>広告キー</th><th>LINE追加</th><th>⭕物販経験者</th><th>❌物販未経験者</th><th>未回答（ブロック含む）</th></tr></thead>
+          <tbody>{b.creatives.map((c,i)=>row(c.adKey,c,"c"+i))}{b.noAdId.line>0?row("広告IDが分からない人",b.noAdId,"n"):null}</tbody></table>
+          <div className="meta-line" style={{marginTop:"6px"}}>「CSVの人数」と書いた行は、AdToolにLINE追加の数が無い広告キー（別アカウント・別チームの広告など）なので、エルメの有効友だちの数で出しています（ブロックした人は入りません）。</div>
+        </div>):null}
+      </div>)}
+    </div>
+  );
+}
+
 const TABS=[
   {id:"dash", icon:"layout-dashboard", label:"ダッシュボード"},
   {id:"crea", icon:"images", label:"クリエイティブ一覧"},
@@ -2793,6 +2866,7 @@ function App(){
           </div>
 
           {tab==="dash"   && <Dashboard data={summary} />}
+          {tab==="crea"   && <BussanPanel />}
           {tab==="crea"   && <Creatives data={summary} adFunnel={adFunnel} adQ={adQuery} setAdQ={setAdQuery} tagData={tagData} setTagData={setTagData} tagState={tagState} onTagRetry={loadTags} selTags={selTags} setSelTags={setSelTags} />}
           {tab==="answers"&& <AnswersViewer answers={answers} summary={summary} state={answersState} onRetry={loadAnswers} adQ={adQuery} setAdQ={setAdQuery} tagData={tagData} setTagData={setTagData} tagState={tagState} onTagRetry={loadTags} selTags={selTags} setSelTags={setSelTags} />}
           {tab==="testplan"&& <TestPlan />}
