@@ -1663,7 +1663,7 @@ function Creatives({data, adFunnel, adQ, setAdQ, tagData, setTagData, tagState, 
   } else {
     body = tagFiltered.length? (
       <div className="cgrid">
-        {tagFiltered.map((x,i)=><FunnelCard key={x.row.adKey+i} row={x.row} meta={x.meta} targets={targets} isDaily={isDaily} period={period} afCount={afReady ? (afMap[x.row.adKey]||0) : null} bussan={bussanView? bussanView.byKey[x.row.adKey] : null} bussanLabel={bussanLabel}
+        {tagFiltered.map((x,i)=><FunnelCard key={x.row.adKey+i} row={x.row} meta={x.meta} targets={targets} isDaily={isDaily} period={period} afCount={afReady ? (afMap[x.row.adKey]||0) : null} bussan={bussanView? bussanView.card(x.row.adKey) : null} bussanLabel={bussanLabel}
           tagList={tagsByAd[x.row.adKey]||[]} allTagNames={allTagNames} onTagAdd={addTag} onTagRemove={removeTag} />)}
       </div>
     ):<div className="empty">{nq? "該当する広告IDがありません" : (selTags.length? "選択したタグが付いたクリエイティブはありません" : "該当するクリエイティブはありません")}</div>;
@@ -2646,19 +2646,21 @@ function useBussan(){
 /* 期間に合わせた数（2026-12-15 追加）。カードと同じ期間（win＝{since,until}）に「友だち追加日」が入る人だけを数える。
    LINE追加はカードの「LINE追加」行と同じ数（afMap＝同じ期間・同じ広告キーの AdTool の数）。
    AdTool に無い広告キー・AdTool の数が CSV の人数より少ないときだけ CSV の人数（これまでと同じ決まり）。
-   daily が無い（古いGAS）・期間が分からないときは、全期間の数をそのまま出す（「全期間」と表示）。 */
+   daily が無い（古いGAS）・期間が分からないときは、全期間の数をそのまま出す（「全期間」と表示）。
+   2026-12-16：RIDE は「広告キーに buppan」の広告で数える（mainRule=buppan。広告IDが届かないあいだは note を出す）。
+   渡辺・インハウスは今の数え方（【物販経験者】タグ）のまま。AIの判定で数えた結果（aiTrial）は「AI判定（試し）」として並べて出すだけ。 */
 function bussanPct(a,b){ return b>0? Math.round(a/b*1000)/10 : null; }
 function bussanFill(g,line,src){
   const un=Math.max(0,line-g.y-g.n);
   return {line, lineSrc:src, yes:g.y, no:g.n, unanswered:un, yesRate:bussanPct(g.y,line), noRate:bussanPct(g.n,line), unansweredRate:bussanPct(un,line), csv:g.c, csvUnanswered:g.c-g.y-g.n, guessed:false};
 }
-function bussanForWindow(b, win, afMap, afKeys){
-  if(!b||!b.ok) return null;
-  const toMap=(list)=>{ const m={}; list.forEach(c=>{ m[c.adKey]=c; }); return m; };
-  if(!win||!Array.isArray(b.daily)) return {all:true, total:b.total, noAdId:b.noAdId, creatives:b.creatives, byKey:toMap(b.creatives)};
+function bussanWin(src, win, afMap, afKeys){
+  const toMap=(list)=>{ const m={}; (list||[]).forEach(c=>{ m[c.adKey]=c; }); return m; };
+  if(!src) return null;
+  if(!win||!Array.isArray(src.daily)) return {all:true, total:src.total, noAdId:src.noAdId, creatives:src.creatives||[], byKey:toMap(src.creatives)};
   const z=()=>({c:0,y:0,n:0}), by={}, noAd=z();
-  (b.creatives||[]).forEach(c=>{ by[c.adKey]=z(); });
-  b.daily.forEach(e=>{
+  (src.creatives||[]).forEach(c=>{ by[c.adKey]=z(); });
+  src.daily.forEach(e=>{
     if(!e||!e.d||e.d<win.since||e.d>win.until) return;
     const g=e.k? (by[e.k]||(by[e.k]=z())) : noAd;
     g.c+=Number(e.c)||0; g.y+=Number(e.y)||0; g.n+=Number(e.n)||0;
@@ -2673,47 +2675,101 @@ function bussanForWindow(b, win, afMap, afKeys){
   t.y+=noAd.y; t.n+=noAd.n; t.c+=noAd.c; line+=noAd.c;
   return {all:false, total:bussanFill(t,line,"合計"), noAdId:bussanFill(noAd,noAd.c,"CSVの人数"), creatives, byKey:toMap(creatives)};
 }
-/* カードの中の1行（物販経験者向けクリエイティブのカードだけに出す。それ以外のカードでは何も出さない） */
+function bussanForWindow(b, win, afMap, afKeys){
+  if(!b||!b.ok) return null;
+  const main=bussanWin(b, win, afMap, afKeys);
+  const ai=b.aiTrial? bussanWin(b.aiTrial, win, afMap, afKeys) : null;
+  const judge={}; (b.targetList||[]).forEach(j=>{ judge[j.adKey]=j; });
+  const isBuppan=b.mainRule==="buppan";
+  return Object.assign({}, main, {ai, judge, note:b.note||"", isBuppan,
+    card:(k)=>{ const m=main.byKey[k]||null, a=ai? (ai.byKey[k]||null) : null;
+      if(!m&&!a) return null;
+      return {m, a, j:judge[k]||null, note:isBuppan&&m? (b.note||"") : ""}; }});
+}
+/* カードの中の行（物販経験者向けクリエイティブのカードだけに出す。それ以外のカードでは何も出さない） */
 function BussanCardRow({c, label}){
   if(!c) return null;
   const pc=(r)=>isNum(r)?"("+Number(r).toFixed(1)+"%)":"";
+  const line3=(x)=>(<div>⭕物販経験者 <b>{x.yes}人</b><span style={STAGE_RATE_STYLE}>{pc(x.yesRate)}</span>　❌未経験者 <b>{x.no}人</b><span style={STAGE_RATE_STYLE}>{pc(x.noRate)}</span>　未回答（ブロック含む） <b>{x.unanswered}人</b><span style={STAGE_RATE_STYLE}>{pc(x.unansweredRate)}</span></div>);
+  const m=c.m, a=c.a, j=c.j;
   return (
-    <div style={{margin:"6px 0 2px",padding:"6px 8px",borderRadius:"8px",background:"#f5f3ff",fontSize:"12px",lineHeight:1.6}}>
-      <div style={{fontWeight:800}}>物販経験者向け（{label}・LINE追加 {c.line}人{c.lineSrc!=="AdTool"?"・"+c.lineSrc:""}）{c.guessed?<span className="pill" style={{marginLeft:"6px"}}>名前・広告文から推測</span>:null}</div>
-      <div>⭕物販経験者 <b>{c.yes}人</b><span style={STAGE_RATE_STYLE}>{pc(c.yesRate)}</span>　❌未経験者 <b>{c.no}人</b><span style={STAGE_RATE_STYLE}>{pc(c.noRate)}</span>　未回答（ブロック含む） <b>{c.unanswered}人</b><span style={STAGE_RATE_STYLE}>{pc(c.unansweredRate)}</span></div>
+    <div>
+      {m?(<div style={{margin:"6px 0 2px",padding:"6px 8px",borderRadius:"8px",background:"#f5f3ff",fontSize:"12px",lineHeight:1.6}}>
+        <div style={{fontWeight:800}}>物販経験者向け（{label}・LINE追加 {m.line}人{m.lineSrc!=="AdTool"?"・"+m.lineSrc:""}）</div>
+        {line3(m)}
+        {c.note?<div style={{color:"#b45309",fontWeight:700}}>※{c.note}</div>:null}
+      </div>):null}
+      {a?(<div style={{margin:"4px 0 2px",padding:"5px 8px",borderRadius:"8px",background:"#f0fdf4",border:"1px dashed #86efac",fontSize:"11.5px",lineHeight:1.55}}>
+        <div style={{fontWeight:800}}>AI判定（試し）：物販向け{j&&j.how&&j.how!=="AI"?"（"+j.how+"）":""}・LINE追加 {a.line}人</div>
+        {j&&j.reason?<div style={{color:"var(--mut,#666)"}}>理由：{j.reason}</div>:null}
+        {line3(a)}
+      </div>):null}
     </div>
   );
 }
 /* クリエイティブ一覧の中（期間ボタンの下）に出す合計表。b＝?type=bussan の中身、v＝期間に合わせた数、label＝期間の文字 */
 function BussanPanel({b, v, label}){
   const [open,setOpen]=useState(false);
+  const [openAi,setOpenAi]=useState(false);
+  const [openJ,setOpenJ]=useState(false);
   const state = !b? "loading" : (b.ok&&v? "done" : "error");
   const cell=(n,r)=>n+"人"+(isNum(r)?"（"+Number(r).toFixed(1)+"%）":"");
   const row=(lab,x,key)=>(
     <tr key={key}>
-      <td style={{fontWeight:700,wordBreak:"break-all"}}>{lab}{x.guessed?<span className="pill" style={{marginLeft:"6px"}}>名前・広告文から推測</span>:null}</td>
+      <td style={{fontWeight:700,wordBreak:"break-all"}}>{lab}</td>
       <td>{x.line}人{key!=="t"&&x.lineSrc!=="AdTool"?<div style={{fontSize:"11px",color:"var(--mut,#888)"}}>{x.lineSrc}</div>:null}</td>
       <td>{cell(x.yes,x.yesRate)}</td><td>{cell(x.no,x.noRate)}</td><td>{cell(x.unanswered,x.unansweredRate)}</td>
     </tr>
   );
+  const head=(first)=>(<thead><tr><th>{first||""}</th><th>LINE追加</th><th>⭕物販経験者</th><th>❌物販未経験者</th><th>未回答（ブロック含む）</th></tr></thead>);
+  const ai=v&&v.ai;
+  let diff=null;
+  if(ai){
+    const mk=new Set(v.creatives.map(c=>c.adKey)), ak=new Set(ai.creatives.map(c=>c.adKey));
+    diff={onlyMain:[...mk].filter(k=>!ak.has(k)), onlyAi:[...ak].filter(k=>!mk.has(k))};
+  }
+  const jl=(b&&b.targetList)||[];
+  const jYes=jl.filter(j=>j.verdict==="物販向け").length;
   return (
     <div style={{margin:"10px 0 18px",padding:"12px 14px",border:"1px solid #e5e7eb",borderRadius:"10px",background:"#fff",opacity:state==="loading"?0.6:1}}>
       <div style={{fontWeight:800,marginBottom:"4px"}}>物販経験者向けクリエイティブ：本当に物販経験者が来ているか{state==="done"?"（"+label+"）":""}</div>
       {state==="loading"?<div className="meta-line">読み込み中…</div>
       :state==="error"?<div className="meta-line">物販判定を表示できません：{(b&&b.error)||"不明"}</div>
       :(<div>
-        <div className="plc-wrap"><table className="htbl plc-tbl"><thead><tr><th></th><th>LINE追加</th><th>⭕物販経験者</th><th>❌物販未経験者</th><th>未回答（ブロック含む）</th></tr></thead>
+        {v.note?<div style={{margin:"2px 0 8px",padding:"6px 10px",borderRadius:"8px",background:"#fff7ed",color:"#b45309",fontWeight:700}}>※{v.note}（物販の広告から来た人の広告IDが、エルメにまだ届いていません。⭕❌は届くようになってから出ます）</div>:null}
+        <div className="plc-wrap"><table className="htbl plc-tbl">{head()}
           <tbody>{row("合計（"+b.agency+"）",v.total,"t")}</tbody></table></div>
         <div className="meta-line" style={{marginTop:"6px"}}>
-          対象＝【物販経験者】タグ（{b.agency}）が付いた人のうち、{v.all?"全期間の人":"友だち追加日がこの期間に入る人"}。⭕❌は初回アンケートのタグ。未回答＝LINE追加−⭕−❌。
-          LINE追加はAdToolの数（クリエイティブごと・カードのLINE追加と同じ期間）＋広告IDが分からない人{v.noAdId.line}人（エルメの有効友だちの数）。
+          {v.isBuppan
+            ?<span>対象＝広告キーに「buppan」が入っている広告（{v.creatives.length}本）から来た人のうち、{v.all?"全期間の人":"友だち追加日がこの期間に入る人"}。⭕❌は初回アンケートのタグ。未回答＝LINE追加−⭕−❌。LINE追加はAdToolの数（カードのLINE追加と同じ期間）。</span>
+            :<span>対象＝【物販経験者】タグ（{b.agency}）が付いた人のうち、{v.all?"全期間の人":"友だち追加日がこの期間に入る人"}。⭕❌は初回アンケートのタグ。未回答＝LINE追加−⭕−❌。
+          LINE追加はAdToolの数（クリエイティブごと・カードのLINE追加と同じ期間）＋広告IDが分からない人{v.noAdId.line}人（エルメの有効友だちの数）。</span>}
           エルメの有効友だちだけで数えると {v.total.csv}人（⭕{v.total.yes}・❌{v.total.no}・未回答{v.total.csvUnanswered}）。
           ／元データ：{b.csvName}（{b.csvUpdated}）{b.usedFallback?<span style={{color:"#b45309"}}>　※{b.usedFallback}</span>:null}
         </div>
         <button className="reload" style={{marginTop:"8px"}} onClick={()=>setOpen(!open)}>{open?"▲ クリエイティブ別を閉じる":"▼ クリエイティブ別を見る（"+v.creatives.length+"件）"}</button>
-        {open?(<div className="plc-wrap" style={{marginTop:"8px"}}><table className="htbl plc-tbl"><thead><tr><th>広告キー</th><th>LINE追加</th><th>⭕物販経験者</th><th>❌物販未経験者</th><th>未回答（ブロック含む）</th></tr></thead>
+        {open?(<div className="plc-wrap" style={{marginTop:"8px"}}><table className="htbl plc-tbl">{head("広告キー")}
           <tbody>{v.creatives.map((c,i)=>row(c.adKey,c,"c"+i))}{v.noAdId.line>0?row("広告IDが分からない人",v.noAdId,"n"):null}</tbody></table>
           <div className="meta-line" style={{marginTop:"6px"}}>「CSVの人数」と書いた行は、AdToolにLINE追加の数が無い（またはCSVの人数より少ない）広告キーなので、エルメの有効友だちの数で出しています（ブロックした人は入りません）。</div>
+        </div>):null}
+        {ai?(<div style={{marginTop:"14px",padding:"10px 12px",border:"1px dashed #86efac",borderRadius:"10px",background:"#f0fdf4"}}>
+          <div style={{fontWeight:800,marginBottom:"4px"}}>AI判定（試し）：AIが「物販向け」とした広告から来た人で数えた場合</div>
+          <div className="plc-wrap"><table className="htbl plc-tbl">{head()}
+            <tbody>{row("AI判定で数えた合計",ai.total,"t")}{row("今の数え方（上の表）",v.total,"t2")}</tbody></table></div>
+          <div className="meta-line" style={{marginTop:"6px"}}>
+            AIが広告文・見出し・ターゲティング・キービジュアルを読んで決めた「物販向け」の広告 {jYes}本（判定した広告 {jl.length}本{b.pending>0?"・まだ判定していない広告 "+b.pending+"本（4時間おきに自動で判定）":""}）。広告キーに buppan が入っている広告はAIにかけずに物販向け。
+            広告IDが無い人はAI判定の合計に入りません（【物販経験者】タグで広告IDが無い人：{b.aiTrial&&b.aiTrial.noAdIdRef!=null?b.aiTrial.noAdIdRef:"-"}人・全期間）。
+            {diff?<span>　今の数え方にだけある広告：{diff.onlyMain.length?diff.onlyMain.join("、"):"なし"}。AI判定にだけある広告：{diff.onlyAi.length}本。</span>:null}
+            　※上の表（今の数え方）は変えていません。切り替えるかは石本さんが決めます。
+          </div>
+          <button className="reload" style={{marginTop:"8px"}} onClick={()=>setOpenAi(!openAi)}>{openAi?"▲ AI判定のクリエイティブ別を閉じる":"▼ AI判定のクリエイティブ別を見る（"+ai.creatives.length+"件）"}</button>
+          {openAi?(<div className="plc-wrap" style={{marginTop:"8px"}}><table className="htbl plc-tbl">{head("広告キー")}
+            <tbody>{ai.creatives.map((c,i)=>row(c.adKey,c,"a"+i))}</tbody></table></div>):null}
+          <button className="reload" style={{marginTop:"8px",marginLeft:"6px"}} onClick={()=>setOpenJ(!openJ)}>{openJ?"▲ AIの判定一覧を閉じる":"▼ AIの判定一覧（判定と理由）を見る（"+jl.length+"件）"}</button>
+          {openJ?(<div className="plc-wrap" style={{marginTop:"8px"}}><table className="htbl plc-tbl"><thead><tr><th>広告キー</th><th>配信開始</th><th>判定</th><th>決め方</th><th>理由</th></tr></thead>
+            <tbody>{jl.map((j,i)=>(<tr key={"j"+i}><td style={{wordBreak:"break-all",fontWeight:700}}>{j.adKey}</td><td>{j.start||""}</td><td style={{fontWeight:800,color:j.verdict==="物販向け"?"#15803d":"#6b7280"}}>{j.verdict}</td><td>{j.how}</td><td style={{textAlign:"left"}}>{j.reason}</td></tr>))}</tbody></table>
+            <div className="meta-line" style={{marginTop:"6px"}}>判定はスプレッドシートのタブ「物販判定_AI」に入っています。「手で直す」列に「物販向け」か「ちがう」と書くと、AIの判定より優先します。</div>
+          </div>):null}
         </div>):null}
       </div>)}
     </div>
