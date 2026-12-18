@@ -2681,7 +2681,8 @@ function bussanForWindow(b, win, afMap, afKeys){
   const ai=b.aiTrial? bussanWin(b.aiTrial, win, afMap, afKeys) : null;
   const judge={}; (b.targetList||[]).forEach(j=>{ judge[j.adKey]=j; });
   const isBuppan=b.mainRule==="buppan";
-  return Object.assign({}, main, {ai, judge, note:b.note||"", isBuppan,
+  const isAi=b.mainRule==="ai";   /* 2026-12-17：AI判定へ切り替えたとき（GAS の BUSSAN_SWITCH。初期値はオフ） */
+  return Object.assign({}, main, {ai, judge, note:b.note||"", isBuppan, isAi,
     card:(k)=>{ const m=main.byKey[k]||null, a=ai? (ai.byKey[k]||null) : null;
       if(!m&&!a) return null;
       return {m, a, j:judge[k]||null, note:isBuppan&&m? (b.note||"") : ""}; }});
@@ -2740,7 +2741,9 @@ function BussanPanel({b, v, label}){
         <div className="plc-wrap"><table className="htbl plc-tbl">{head()}
           <tbody>{row("合計（"+b.agency+"）",v.total,"t")}</tbody></table></div>
         <div className="meta-line" style={{marginTop:"6px"}}>
-          {v.isBuppan
+          {v.isAi
+            ?<span>対象＝AIが「物販向け」と判定した広告（{v.creatives.length}本）から来た人のうち、{v.all?"全期間の人":"友だち追加日がこの期間に入る人"}。⭕❌は初回アンケートのタグ。未回答＝LINE追加−⭕−❌。LINE追加はAdToolの数（カードのLINE追加と同じ期間）。広告IDが分からない人は入りません（参考：【物販経験者】タグで広告IDが無い人 {b.noAdIdRef!=null?b.noAdIdRef:"-"}人・全期間）。</span>
+          :v.isBuppan
             ?<span>対象＝広告キーに「buppan」が入っている広告（{v.creatives.length}本）から来た人のうち、{v.all?"全期間の人":"友だち追加日がこの期間に入る人"}。⭕❌は初回アンケートのタグ。未回答＝LINE追加−⭕−❌。LINE追加はAdToolの数（カードのLINE追加と同じ期間）。</span>
             :<span>対象＝【物販経験者】タグ（{b.agency}）が付いた人のうち、{v.all?"全期間の人":"友だち追加日がこの期間に入る人"}。⭕❌は初回アンケートのタグ。未回答＝LINE追加−⭕−❌。
           LINE追加はAdToolの数（クリエイティブごと・カードのLINE追加と同じ期間）＋広告IDが分からない人{v.noAdId.line}人（エルメの有効友だちの数）。</span>}
@@ -2751,6 +2754,13 @@ function BussanPanel({b, v, label}){
         {open?(<div className="plc-wrap" style={{marginTop:"8px"}}><table className="htbl plc-tbl">{head("広告キー")}
           <tbody>{v.creatives.map((c,i)=>row(c.adKey,c,"c"+i))}{v.noAdId.line>0?row("広告IDが分からない人",v.noAdId,"n"):null}</tbody></table>
           <div className="meta-line" style={{marginTop:"6px"}}>「CSVの人数」と書いた行は、AdToolにLINE追加の数が無い（またはCSVの人数より少ない）広告キーなので、エルメの有効友だちの数で出しています（ブロックした人は入りません）。</div>
+        </div>):null}
+        {v.isAi?(<div style={{marginTop:"8px"}}>
+          <button className="reload" onClick={()=>setOpenJ(!openJ)}>{openJ?"▲ AIの判定一覧を閉じる":"▼ AIの判定一覧（判定と理由）を見る（"+jl.length+"件・物販向け "+jYes+"本）"}</button>
+          {openJ?(<div className="plc-wrap" style={{marginTop:"8px"}}><table className="htbl plc-tbl"><thead><tr><th>広告キー</th><th>配信開始</th><th>判定</th><th>決め方</th><th>理由</th></tr></thead>
+            <tbody>{jl.map((j,i)=>(<tr key={"j"+i}><td style={{wordBreak:"break-all",fontWeight:700}}>{j.adKey}</td><td>{j.start||""}</td><td style={{fontWeight:800,color:j.verdict==="物販向け"?"#15803d":"#6b7280"}}>{j.verdict}</td><td>{j.how}</td><td style={{textAlign:"left"}}>{j.reason}</td></tr>))}</tbody></table>
+            <div className="meta-line" style={{marginTop:"6px"}}>判定はスプレッドシートのタブ「物販判定_AI」に入っています。「手で直す」列に「物販向け」か「ちがう」と書くと、AIの判定より優先します。</div>
+          </div>):null}
         </div>):null}
         {ai?(<div style={{marginTop:"14px",padding:"10px 12px",border:"1px dashed #86efac",borderRadius:"10px",background:"#f0fdf4"}}>
           <div style={{fontWeight:800,marginBottom:"4px"}}>AI判定（試し）：AIが「物販向け」とした広告から来た人で数えた場合</div>
