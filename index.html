@@ -2750,6 +2750,7 @@ function BussanPanel({b, v, label}){
           エルメの有効友だちだけで数えると {v.total.csv}人（⭕{v.total.yes}・❌{v.total.no}・未回答{v.total.csvUnanswered}）。
           ／元データ：{b.csvName}（{b.csvUpdated}）{b.usedFallback?<span style={{color:"#b45309"}}>　※{b.usedFallback}</span>:null}
         </div>
+        <div className="meta-line" style={{marginTop:"4px",fontWeight:700}}>※ブロックした人は数えません（毎朝のエルメのCSVにいる人だけで数えるため、あとからブロックした人は前の日の分からも消えます）。</div>
         <button className="reload" style={{marginTop:"8px"}} onClick={()=>setOpen(!open)}>{open?"▲ クリエイティブ別を閉じる":"▼ クリエイティブ別を見る（"+v.creatives.length+"件）"}</button>
         {open?(<div className="plc-wrap" style={{marginTop:"8px"}}><table className="htbl plc-tbl">{head("広告キー")}
           <tbody>{v.creatives.map((c,i)=>row(c.adKey,c,"c"+i))}{v.noAdId.line>0?row("広告IDが分からない人",v.noAdId,"n"):null}</tbody></table>
