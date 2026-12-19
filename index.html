@@ -2691,7 +2691,7 @@ function bussanForWindow(b, win, afMap, afKeys){
 function BussanCardRow({c, label}){
   if(!c) return null;
   const pc=(r)=>isNum(r)?"("+Number(r).toFixed(1)+"%)":"";
-  const line3=(x)=>(<div>⭕物販経験者 <b>{x.yes}人</b><span style={STAGE_RATE_STYLE}>{pc(x.yesRate)}</span>　❌未経験者 <b>{x.no}人</b><span style={STAGE_RATE_STYLE}>{pc(x.noRate)}</span>　未回答（ブロック含む） <b>{x.unanswered}人</b><span style={STAGE_RATE_STYLE}>{pc(x.unansweredRate)}</span></div>);
+  const line3=(x)=>(<div>⭕物販経験者 <b>{x.yes}人</b><span style={STAGE_RATE_STYLE}>{pc(x.yesRate)}</span>　❌未経験者 <b>{x.no}人</b><span style={STAGE_RATE_STYLE}>{pc(x.noRate)}</span>　未回答（⭕❌のタグが無い人） <b>{x.unanswered}人</b><span style={STAGE_RATE_STYLE}>{pc(x.unansweredRate)}</span></div>);
   const m=c.m, a=c.a, j=c.j;
   return (
     <div>
@@ -2722,7 +2722,7 @@ function BussanPanel({b, v, label}){
       <td>{cell(x.yes,x.yesRate)}</td><td>{cell(x.no,x.noRate)}</td><td>{cell(x.unanswered,x.unansweredRate)}</td>
     </tr>
   );
-  const head=(first)=>(<thead><tr><th>{first||""}</th><th>LINE追加</th><th>⭕物販経験者</th><th>❌物販未経験者</th><th>未回答（ブロック含む）</th></tr></thead>);
+  const head=(first)=>(<thead><tr><th>{first||""}</th><th>LINE追加</th><th>⭕物販経験者</th><th>❌物販未経験者</th><th>未回答（⭕❌のタグが無い人）</th></tr></thead>);
   const ai=v&&v.ai;
   let diff=null;
   if(ai){
